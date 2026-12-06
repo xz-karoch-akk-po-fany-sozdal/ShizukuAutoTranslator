@@ -16,11 +16,12 @@ object TranslationManager {
 
     private val technicalRegex = Regex("^(https?://.*|[0-9\\s.,:;!?@#\$%^&*()_+=\\-/\\\\]+|.*%[sdfl].*)$")
 
-    suspend fun ensureModelDownloaded() {
+       suspend fun ensureModelDownloaded(): Result<Unit> = runCatching {
         val enRu = getOrCreateTranslator(TranslateLanguage.ENGLISH)
         val conditions = DownloadConditions.Builder().build()
         enRu.downloadModelIfNeeded(conditions).await()
     }
+
 
     fun shouldTranslate(text: String): Boolean {
         val cleanText = text.trim()
