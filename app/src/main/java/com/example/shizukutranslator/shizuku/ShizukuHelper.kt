@@ -1,7 +1,9 @@
 package com.example.shizukutranslator.shizuku
 
+import android.content.Context
 import android.content.pm.PackageManager
 import rikka.shizuku.Shizuku
+import rikka.shizuku.ShizukuRemoteProcess
 import java.io.BufferedReader
 import java.io.InputStreamReader
 
@@ -16,12 +18,11 @@ object ShizukuHelper {
     }
 
     fun hasPermission(): Boolean {
-        return try {
-            if (!isShizukuAvailable()) return false
-            if (Shizuku.isPreV11()) false
-            else Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
-        } catch (e: Exception) {
+        if (!isShizukuAvailable()) return false
+        return if (Shizuku.isPreV11()) {
             false
+        } else {
+            Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
         }
     }
 
@@ -31,48 +32,46 @@ object ShizukuHelper {
         }
     }
 
-    /**
-     * Выполняет shell-команду с правами Shizuku (ADB / Root)
-     */
-    fun executeShellCommand(command: String): Pair<Int, String> {
-        if (!hasPermission()) return Pair(-1, "Нет прав Shizuku")
+    fun runShellCommand(command: String): String {
+        if (!hasPermission()) return "Ошибка: нет прав Shizuku"
         return try {
-            val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
-            val reader = BufferedReader(InputStreamReader(process.inputStream))
-            val errorReader = BufferedReader(InputStreamReader(process.errorStream))
-            val output = StringBuilder()
-            var line: String?
-            while (reader.readLine().also { line = it } != null) {
-                output.append(line).append("\n")
-            }
-            while (errorReader.readLine().also { line = it } != null) {
-                output.append(line).append("\n")
-            }
-            val exitCode = process.waitFor()
-            Pair(exitCode, output.toString().trim())
+            val method = Shizuku::class.java.getDeclaredMethod(
+                "newProcess",
+                Array<String>::class.java,
+                Array<String>::class.java,
+                String::class.java
+            )
+            method.isAccessible = true
+            val process = method.invoke(
+                null,
+                arrayOf("sh", "-c", command),
+                null,
+                null
+            ) as ShizukuRemoteProcess
+
+            val output = BufferedReader(InputStreamReader(process.inputStream)).use { it.readText() }
+            val error = BufferedReader(InputStreamReader(process.errorStream)).use { it.readText() }
+            process.waitFor()
+            if (output.isNotEmpty()) output else error
         } catch (e: Exception) {
-            Pair(-1, "Ошибка выполнения: ${e.message}")
+            "Ошибка выполнения: ${e.message}"
         }
     }
 
-    /**
-     * Автоматически включает AccessibilityService через Shizuku без перехода в системные настройки
-     */
-    fun enableAccessibilityService(packageName: String, serviceClassName: String): Boolean {
-        val fullServiceName = "$packageName/$serviceClassName"
-        val (_, currentServices) = executeShellCommand("settings get secure enabled_accessibility_services")
-        val cleaned = currentServices.replace("null", "").trim()
+    fun enableAccessibilityService(context: Context, serviceClass: Class<*>): Boolean {
+        val serviceName = "${context.packageName}/${serviceClass.name}"
+        val currentServices = runShellCommand("settings get secure enabled_accessibility_services").trim()
 
-        val newServices = if (cleaned.isEmpty()) {
-            fullServiceName
-        } else if (!cleaned.contains(fullServiceName)) {
-            "$cleaned:$fullServiceName"
-        } else {
-            cleaned
+        val newServices = when {
+            currentServices.isEmpty() || currentServices == "null" -> serviceName
+            currentServices.contains(serviceName) -> currentServices
+            else -> "$currentServices:$serviceName"
         }
 
-        val (code1, _) = executeShellCommand("settings put secure enabled_accessibility_services \"$newServices\"")
-        val (code2, _) = executeShellCommand("settings put secure accessibility_enabled 1")
-        return code1 == 0 && code2 == 0
+        runShellCommand("settings put secure enabled_accessibility_services $newServices")
+        runShellCommand("settings put secure accessibility_enabled 1")
+
+        val check = runShellCommand("settings get secure enabled_accessibility_services")
+        return check.contains(serviceName)
     }
 }
