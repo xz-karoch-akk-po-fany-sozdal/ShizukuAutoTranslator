@@ -59,7 +59,11 @@ object ShizukuHelper {
     }
 
     fun enableAccessibilityService(context: Context, serviceClass: Class<*>): Boolean {
-        val serviceName = "${context.packageName}/${serviceClass.name}"
+        return enableAccessibilityService(context.packageName, serviceClass.name)
+    }
+
+    fun enableAccessibilityService(packageName: String, serviceClassName: String): Boolean {
+        val serviceName = "$packageName/$serviceClassName"
         val currentServices = runShellCommand("settings get secure enabled_accessibility_services").trim()
 
         val newServices = when {
