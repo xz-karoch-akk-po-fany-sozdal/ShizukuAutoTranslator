@@ -16,17 +16,22 @@ object TranslationManager {
 
     private val technicalRegex = Regex("^(https?://.*|[0-9\\s.,:;!?@#\$%^&*()_+=\\-/\\\\]+|.*%[sdfl].*)$")
 
-    suspend fun prepareDefaultModels() {
+    suspend fun ensureModelDownloaded() {
         val enRu = getOrCreateTranslator(TranslateLanguage.ENGLISH)
         val conditions = DownloadConditions.Builder().build()
         enRu.downloadModelIfNeeded(conditions).await()
     }
 
-    suspend fun translateText(text: String): String {
+    fun shouldTranslate(text: String): Boolean {
         val cleanText = text.trim()
-        if (cleanText.length < 2 || technicalRegex.matches(cleanText)) {
-            return text
-        }
+        if (cleanText.length < 2) return false
+        if (technicalRegex.matches(cleanText)) return false
+        return cleanText.any { it.isLetter() }
+    }
+
+    suspend fun translateToRussian(text: String): String {
+        val cleanText = text.trim()
+        if (!shouldTranslate(cleanText)) return text
 
         cache[cleanText]?.let { return it }
 
